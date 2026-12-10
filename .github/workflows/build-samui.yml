@@ -1,0 +1,90 @@
+diff --git a/.github/workflows/build-samui.yml b/.github/workflows/build-samui.yml
+new file mode 100644
+index 0000000..10faea9
+--- /dev/null
++++ b/.github/workflows/build-samui.yml
+@@ -0,0 +1,84 @@
++name: Build SamUI APK (a52q · OxygenOS 16)
++
++on:
++  push:
++    branches: [ main, master, samui ]
++  workflow_dispatch:
++
++permissions:
++  contents: write
++
++jobs:
++  build-apk:
++    runs-on: ubuntu-latest
++    env:
++      GH_PACKAGES_USER: ${{ github.actor }}
++      GH_PACKAGES_TOKEN: ${{ secrets.GITHUB_TOKEN }}
++    steps:
++      - name: Checkout repository
++        uses: actions/checkout@v4
++        with:
++          fetch-depth: 0
++
++      - name: Apply SamUI patch cleanly
++        run: |
++          set -e
++          PATCH_FILE=$(find . -maxdepth 4 -name 'samui-a52q-oxygen16.patch' | head -n 1)
++          if [ -z "$PATCH_FILE" ]; then
++            echo "ERROR: samui-a52q-oxygen16.patch not found in repository!"
++            exit 1
++          fi
++          cp "$PATCH_FILE" /tmp/samui.patch
++          (git fetch https://github.com/fahadalijaved/OneOS.git a387227 --depth=1 && git checkout -f FETCH_HEAD) || \
++            (git fetch https://github.com/fahadalijaved/OneOS.git main && git checkout -f a387227)
++          git apply --exclude='.github/workflows/build-samui.yml' /tmp/samui.patch
++          grep -q '>SamUI<' app-android/app/src/full/res/values/strings.xml
++
++      - name: Set up JDK 21
++        uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: '21'
++
++      - name: Set up Android SDK (API 37)
++        uses: android-actions/setup-android@v3
++        with:
++          packages: 'platforms;android-37 build-tools;36.0.0 platform-tools'
++
++      - name: Cache Gradle
++        uses: gradle/actions/setup-gradle@v4
++
++      - name: Build guest manager APK
++        run: |
++          chmod +x app-android/gradlew scripts/build-guest-manager.sh
++          ./scripts/build-guest-manager.sh --debug
++
++      - name: Build SamUI APK (a52q · OxygenOS 16)
++        working-directory: app-android
++        run: |
++          ./gradlew :app:assembleFullDebug :app:checkFullDebugStagingApk \
++            -Poneos.series=samui \
++            -Poneos.a17OnA16=false \
++            -Poneos.colorOsOnA16=false \
++            -Poneos.aospOnA16=false \
++            --no-daemon
++
++      - name: Prepare APK artifact
++        run: |
++          APK=$(find app-android/app/build/outputs/apk/full/debug -name "*.apk" | head -n 1)
++          test -s "$APK"
++          cp "$APK" SamUI-a52q-oxygen16.apk
++
++      - name: Upload SamUI APK artifact
++        uses: actions/upload-artifact@v4
++        with:
++          name: SamUI-a52q-oxygen16
++          path: SamUI-a52q-oxygen16.apk
++
++      - name: Publish APK to GitHub Releases
++        continue-on-error: true
++        uses: softprops/action-gh-release@v2
++        with:
++          tag_name: samui-${{ github.run_number }}
++          name: SamUI a52q (OxygenOS 16) #${{ github.run_number }}
++          files: SamUI-a52q-oxygen16.apk
